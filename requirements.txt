@@ -1,0 +1,8 @@
+streamlit>=1.58
+pandas>=2.2
+numpy>=1.26
+altair>=5
+pyarrow>=15
+matplotlib>=3.8
+openpyxl>=3.1
+jupyterlab>=4

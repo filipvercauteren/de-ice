@@ -1,0 +1,15 @@
+# Original data and course material: only the Parquet copies are published
+data/*.csv
+data/*.xlsx
+*.pptx
+*.docx
+.~lock.*
+Notes*.md
+onepager.md
+
+# Local tooling
+.claude/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.streamlit/secrets.toml
