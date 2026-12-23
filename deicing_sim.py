@@ -147,6 +147,7 @@ def build_requests(flights, date, handler):
             "long_haul": day["long_haul"],
             "wide_body": day["wide_body"],
             "subtype": day["SUBTYPE"],
+            "seats": day["AVG_SEAT_QTY"],
             "actual_cancelled": day["cancelled_ice"],
             "actual_wait": day["wait_min"],
         },
@@ -155,14 +156,66 @@ def build_requests(flights, date, handler):
 
 
 # --------------------------------------------------------------- policies
-# A policy maps a waiting request (a row as dict) and the current time to a sort key:
-# the request with the smallest key is served first.
+# A policy puts the waiting requests in serving order:
+#     policy(waiting, rows, now, n_trucks, changeover) -> list of request ids, first served first
+# where `rows` maps an id to its request (a dict, including its `deadline` = ready + max_wait).
+# Most policies just sort on a key of one request: write those with `by_key`.
+
+
+def by_key(key):
+    """Policy that serves the request with the smallest key(request, now) first."""
+    return lambda waiting, rows, now, n_trucks, changeover: sorted(waiting, key=lambda i: key(rows[i], now))
+
+
+def truck_minutes(r):
+    """Size of a de-icing job: its duration times the trucks it needs."""
+    return r["proc"] * r["trucks"]
+
+
+def moore_hodgson(waiting, rows, now, n_trucks, changeover):
+    """Long-haul first, then Moore-Hodgson: as many short-haul flights on time as possible.
+
+    Plan the short-haul flights by deadline; whenever one would start too late, move the
+    largest job planned so far to the back. Replanned at every event. It is a heuristic here:
+    the fleet is treated as one fast truck, and flights still to come are unknown.
+    """
+    work = {i: (rows[i]["proc"] + changeover) * rows[i]["trucks"] / n_trucks for i in waiting}
+    by_ready = sorted(waiting, key=lambda i: rows[i]["ready"])
+    long_haul = [i for i in by_ready if rows[i]["long_haul"]]
+    keep, late = [], []
+    end = now + sum(work[i] for i in long_haul)
+    for i in by_ready:
+        if rows[i]["long_haul"]:
+            continue
+        keep.append(i)
+        end += work[i]
+        while keep and end - work[keep[-1]] > rows[keep[-1]]["deadline"]:
+            largest = max(keep, key=work.get)
+            keep.remove(largest)
+            late.append(largest)
+            end -= work[largest]
+    return long_haul + keep + late
+
+
+URGENT_MIN = 30  # "urgent": fewer minutes than this left before cancellation
+BLEND_WEIGHT = 0.2  # truck-minutes of job size that one minute of earlier arrival is worth
 
 POLICIES = {
-    "FCFS": lambda r, now: (r["ready"],),
-    "Long-haul first (current practice)": lambda r, now: (not r["long_haul"], not r["wide_body"], r["ready"]),
-    "Shortest job first": lambda r, now: (not r["long_haul"], r["proc"] * r["trucks"], r["ready"]),
-    "Newest first": lambda r, now: (not r["long_haul"], -r["ready"]),
+    "FCFS": by_key(lambda r, now: (r["ready"],)),
+    "Long-haul first (current practice)": by_key(lambda r, now: (not r["long_haul"], not r["wide_body"], r["ready"])),
+    "Shortest job first": by_key(lambda r, now: (not r["long_haul"], truck_minutes(r), r["ready"])),
+    "Newest first": by_key(lambda r, now: (not r["long_haul"], -r["ready"])),
+    "Longest job first": by_key(lambda r, now: (not r["long_haul"], -truck_minutes(r), r["ready"])),
+    "Earliest deadline first": by_key(lambda r, now: (not r["long_haul"], r["deadline"])),
+    "Highest response ratio": by_key(lambda r, now: (not r["long_haul"], -(now - r["ready"] + r["proc"]) / r["proc"])),
+    "Shortest job, urgent first": by_key(
+        lambda r, now: (not r["long_haul"], r["deadline"] - now > URGENT_MIN, truck_minutes(r), r["ready"])
+    ),
+    "FCFS / shortest job blend": by_key(lambda r, now: (not r["long_haul"], truck_minutes(r) + BLEND_WEIGHT * r["ready"])),
+    "Moore-Hodgson": moore_hodgson,
+    "Shortest job, no long-haul priority": by_key(lambda r, now: (truck_minutes(r), r["ready"])),
+    "Long-haul last, then FCFS": by_key(lambda r, now: (r["long_haul"], r["ready"])),
+    "Long-haul last, then shortest job": by_key(lambda r, now: (r["long_haul"], truck_minutes(r), r["ready"])),
 }
 
 
@@ -174,7 +227,7 @@ def simulate(requests, n_trucks, policy, max_wait=180, changeover=0):
 
     requests  output of build_requests
     n_trucks  trucks available all day
-    policy    a function from POLICIES (or your own with the same signature)
+    policy    a function from POLICIES (or your own: see `by_key`)
     max_wait  minutes after scheduled departure at which a waiting flight is cancelled
     changeover  minutes a truck is unavailable after each de-icing (driving, refilling fluid)
 
@@ -186,7 +239,7 @@ def simulate(requests, n_trucks, policy, max_wait=180, changeover=0):
       trucks are kept for it. Otherwise the next flight that fits is served, so trucks are not
       left idle.
     """
-    rows = requests.to_dict("index")
+    rows = requests.assign(deadline=requests["ready"] + max_wait).to_dict("index")
     arrivals = sorted(rows, key=lambda i: rows[i]["ready"])
     free_at = []  # heap of (time a group of trucks frees up, number of trucks)
     free = n_trucks
@@ -217,7 +270,7 @@ def simulate(requests, n_trucks, policy, max_wait=180, changeover=0):
             waiting.remove(i)
             cancel_time[i] = now
 
-        for i in sorted(waiting, key=lambda i: policy(rows[i], now)):
+        for i in policy(waiting, rows, now, n_trucks, changeover):
             need = min(rows[i]["trucks"], n_trucks)
             if need <= free:
                 waiting.remove(i)
@@ -233,6 +286,12 @@ def simulate(requests, n_trucks, policy, max_wait=180, changeover=0):
     out["cancelled"] = out["start"].isna()
     out["cancel_time"] = pd.Series(cancel_time, dtype=float)
     return out
+
+
+def long_haul_late(result, max_wait=180):
+    """Long-haul flights that waited longer than `max_wait`. The model never cancels them,
+    so without this count a policy that leaves them waiting looks better than it is."""
+    return int((result["long_haul"] & (result["wait"] > max_wait)).sum())
 
 
 def summarize(result):

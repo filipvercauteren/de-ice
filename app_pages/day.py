@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from app_common import (
-    busy_profile_sim, describe, line_chart, load_data, run_scenario, run_today, scenario,
+    busy_profile_sim, describe, line_chart, load_data, run_scenario, run_today, scenario, warn_long_haul,
 )
 import deicing_sim as ds
 
@@ -49,6 +49,8 @@ with st.container(horizontal=True):
     st.metric("Avg wait de-iced flights", f"{served['wait'].mean():.0f} min" if len(served) else "–",
               f"{served['wait'].mean() - today.loc[~today['cancelled'], 'wait'].mean():+.0f} min vs today" if len(served) else None,
               delta_color="inverse", border=True)
+
+warn_long_haul(ds.long_haul_late(today, sc["max_wait"]), ds.long_haul_late(mine, sc["max_wait"]), sc["max_wait"])
 
 midnight = pd.Timestamp(date)
 to_time = lambda minutes: midnight + pd.to_timedelta(minutes, unit="m")

@@ -43,6 +43,7 @@ page = st.navigation(
     [
         st.Page("app_pages/day.py", title="One day", icon=":material/today:", default=True),
         st.Page("app_pages/two_years.py", title="Two years", icon=":material/timeline:"),
+        st.Page("app_pages/queue_orders.py", title="Queue orders", icon=":material/format_list_numbered:"),
         st.Page("app_pages/model.py", title="How the model works", icon=":material/info:"),
     ]
 )

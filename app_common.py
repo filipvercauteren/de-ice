@@ -75,6 +75,16 @@ def run_scenario(date, handler, sc):
     return simulate_day(date, handler, trucks_for(sc, handler), sc["policy"], sc["max_wait"], sc["changeover"])
 
 
+def warn_long_haul(late_today, late_mine, max_wait):
+    """Say so when a scenario saves cancellations by leaving long-haul flights waiting."""
+    if late_mine > late_today:
+        st.warning(
+            f"In your scenario {late_mine} long-haul flights wait more than {max_wait} min, against {late_today} in "
+            "*Simulated today*. The model never cancels them, so they are not in the cancellations above.",
+            icon=":material/schedule:",
+        )
+
+
 def describe(sc):
     trucks = (
         "trucks as actually running"

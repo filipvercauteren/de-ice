@@ -6,6 +6,7 @@ import streamlit as st
 
 from app_common import (
     HANDLER_SHORT, SERIES, SERIES_COLORS, color_scale, describe, load_data, run_scenario, run_today, scenario,
+    warn_long_haul,
 )
 import deicing_sim as ds
 
@@ -34,6 +35,7 @@ for i, date in enumerate(dates):
             "Actual": int(days.loc[date, f"cancelled_{HANDLER_SHORT[handler]}"]),
             "Simulated today": int(today["cancelled"].sum()),
             "Your scenario": int(mine["cancelled"].sum()),
+            "late today": ds.long_haul_late(today, sc["max_wait"]), "late mine": ds.long_haul_late(mine, sc["max_wait"]),
         })
     progress.progress((i + 1) / len(dates), text=f"Simulating {date:%d %b %Y}…")
 progress.empty()
@@ -48,6 +50,8 @@ with st.container(horizontal=True):
               f"{totals['Your scenario'] - totals['Simulated today']:+,} vs today", delta_color="inverse", border=True)
     change = totals["Your scenario"] / totals["Simulated today"] - 1 if totals["Simulated today"] else 0
     st.metric("Change vs today", f"{change:+.0%}", border=True)
+
+warn_long_haul(int(res["late today"].sum()), int(res["late mine"].sum()), sc["max_wait"])
 
 daily = res.groupby("date")[SERIES].sum().reindex(days.index, fill_value=0).cumsum()
 cum = daily.reset_index().melt(id_vars="DATE", var_name="series", value_name="cumulative cancellations")

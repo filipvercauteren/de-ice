@@ -11,8 +11,11 @@ This repository holds Filip's part: the **queue optimisation case**.
 A simulation replays every day of two years (Dec 2021 – Dec 2023) per handler. It is calibrated so that
 "today's practice" reproduces the real cancellations (1,860 simulated vs 1,863 actual; per day r = 0.997).
 
-1. **The queue order barely changes cancellations.** On a bad day every truck is busy, so every order de-ices
-   about the same number of flights. The order does change waiting time (shortest job first: about −40 %).
+1. **As long as long-haul flights go first, the queue order barely changes cancellations.** On a bad day every truck
+   is busy. The order does change waiting time (shortest job first: about −40 %). Moving long-haul to the back does
+   change the number: 853 short-haul cancellations instead of 1,860. But 464 of the 693 long-haul flights then wait more
+   than 180 min (65 today). Counting those too, the total drops by about 32 % (1,925 → 1,317), but the seats
+   on those flights by only 12 %. The app page *Queue orders* and the simulation notebook compare 13 orders.
 2. **Getting more out of your own trucks does help.** Running all trucks on bad days (AviaPartner ran only 2–3 of
    its 4 on 6 of the 20 bad days) and a shorter changeover between two aircraft (6 → 3 min) together cut
    cancellations by about 24 % (1,860 → 1,408). Moderate days become almost free of cancellations (168 → 10).

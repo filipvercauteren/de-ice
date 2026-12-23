@@ -39,8 +39,9 @@ st.markdown("Per day the correlation between simulated and actual cancellations 
 
 st.subheader("Main findings")
 st.markdown("""
-1. **The queue order barely changes cancellations.** On a bad day every truck is busy, so any order de-ices
-   about the same number of flights. The order does change the waiting time (shortest job first: about −40 %).
+1. **As long as long-haul goes first, the queue order barely changes cancellations.** Every truck is busy on a bad day.
+   The order does change the waiting time (shortest job first: about −40 %). Moving long-haul to the back saves many
+   short-haul flights, but leaves long-haul waiting for hours: see *Queue orders*.
 2. **What helps: getting more out of your own trucks.** Run all trucks on bad days (AviaPartner ran only 2–3 of 4
    on 6 of the 20 bad days) and shorten the changeover. Together about −24 % cancellations; moderate days almost free.
 3. **Extreme days cannot be solved by one handler alone.** Demand is about twice the capacity:
