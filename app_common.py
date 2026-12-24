@@ -8,6 +8,8 @@ import streamlit as st
 import deicing_sim as ds
 
 CURRENT_PRACTICE = "Long-haul first (current practice)"
+RANDOM_ORDER = "Random, long-haul first (baseline)"
+QUEUE_ORDERS = [*ds.POLICIES, RANDOM_ORDER]  # the choices in the sidebar
 # Changeover time (min) that makes "today" reproduce the real cancellations, per max wait
 CALIBRATED_CHANGEOVER = {120: 3, 180: 6, 240: 9}
 
@@ -39,11 +41,17 @@ def requests_for(date, handler):
     return ds.build_requests(flights, pd.Timestamp(date), handler)
 
 
+@st.cache_resource
+def policy_for(name):
+    """The policy behind a sidebar choice. Random is one fixed random order, so results are repeatable."""
+    return ds.random_order(load_data()[0].index, seed=0) if name == RANDOM_ORDER else ds.POLICIES[name]
+
+
 @st.cache_data(max_entries=5000, show_spinner=False)
 def simulate_day(date, handler, trucks, policy, max_wait, changeover):
     """One simulated day for one handler. `trucks` is an int or "observed"."""
     n = observed_trucks(date, handler) if trucks == "observed" else int(trucks)
-    sim = ds.simulate(requests_for(date, handler), max(n, 1), ds.POLICIES[policy], max_wait, changeover)
+    sim = ds.simulate(requests_for(date, handler), max(n, 1), policy_for(policy), max_wait, changeover)
     return sim, n
 
 

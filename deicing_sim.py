@@ -222,7 +222,7 @@ POLICIES = {
 def random_order(ids, seed):
     """Long-haul first, then a random order: the baseline a real queue order should beat.
 
-    Not in POLICIES, because nobody would run it. Every flight in `ids` draws one number up front,
+    Not in POLICIES, because it is a baseline and not a plan. Every flight in `ids` draws one number up front,
     so its place in the queue stays the same during the day and a seed always gives the same result.
     """
     draw = dict(zip(ids, np.random.default_rng(seed).random(len(ids))))

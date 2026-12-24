@@ -104,8 +104,10 @@ with st.container(border=True):
                         scale=alt.Scale(domain=[CXL, LATE], range=["#7a4fd0", "#c98500"])),
         tooltip=["Queue order:N", "Group:N", "Outcome:N", "Flights:Q", "Total:Q"],
     )
-    labels = alt.Chart(res).mark_text(align="left", dx=5, color="#666666").encode(
-        x="Total:Q", y=y, text=alt.Text("Total:Q", format=","))
+    label = alt.Chart(res).encode(x="Total:Q", y=y, text=alt.Text("Total:Q", format=","))
+    background = "#0e1117" if st.context.theme.type == "dark" else "white"
+    halo = label.mark_text(align="left", dx=5, color=background, stroke=background, strokeWidth=4)  # hides the line behind a label
+    labels = halo + label.mark_text(align="left", dx=5, color="#999999" if background != "white" else "#666666")
     baseline = alt.Chart(pd.DataFrame({"Total": [rnd["Total"]]})).mark_rule(color="#666666", strokeDash=[5, 4], strokeWidth=1.5).encode(
         x="Total:Q", tooltip=[alt.Tooltip("Total:Q", title="Random order", format=",.0f")])
     st.altair_chart((bars + baseline + labels).properties(height=400))

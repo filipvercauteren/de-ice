@@ -5,8 +5,7 @@ Run with:  /home/filip/anaconda3/bin/streamlit run streamlit_app.py
 
 import streamlit as st
 
-import deicing_sim as ds
-from app_common import CALIBRATED_CHANGEOVER, CURRENT_PRACTICE
+from app_common import CALIBRATED_CHANGEOVER, CURRENT_PRACTICE, QUEUE_ORDERS
 
 st.set_page_config(page_title="De-icing simulation", page_icon=":material/ac_unit:", layout="wide")
 
@@ -32,7 +31,10 @@ with st.sidebar:
             "Cancel short-haul after (min)", list(CALIBRATED_CHANGEOVER), default=180, required=True, key="max_wait",
             help="Waiting time after scheduled departure at which a short-haul flight is cancelled. Long-haul is never cancelled.",
         )
-        st.selectbox("Queue order", list(ds.POLICIES), index=list(ds.POLICIES).index(CURRENT_PRACTICE), key="policy")
+        st.selectbox(
+            "Queue order", QUEUE_ORDERS, index=QUEUE_ORDERS.index(CURRENT_PRACTICE), key="policy",
+            help="Random is a baseline, not a plan: one fixed random order, with long-haul first.",
+        )
         st.form_submit_button("Simulate", icon=":material/play_arrow:", type="primary", width="stretch")
     st.caption(
         "*Simulated today* is the calibrated model of current practice: trucks as actually running, "
