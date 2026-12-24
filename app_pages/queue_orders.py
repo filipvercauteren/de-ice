@@ -5,7 +5,8 @@ import pandas as pd
 import streamlit as st
 
 from app_common import (
-    CALIBRATED_CHANGEOVER, CURRENT_PRACTICE, describe, load_data, run_scenario, scenario,
+    CALIBRATED_CHANGEOVER, CURRENT_PRACTICE, describe, load_data, observed_trucks, requests_for, run_scenario, scenario,
+    trucks_for,
 )
 import deicing_sim as ds
 
@@ -27,6 +28,7 @@ ORDERS = {
     "Long-haul last, then shortest job": (DROP, "All short-haul by job size, then long-haul."),
 }
 CXL, LATE = "Short-haul cancelled", "Long-haul waiting too long"
+RANDOM_SEEDS = 10  # the random baseline is the average of this many random orders
 
 flights, days = load_data()
 sc = scenario()
@@ -34,24 +36,46 @@ max_wait = sc["max_wait"]
 today_settings = {**sc, "trucks_mode": "As actually running", "changeover": CALIBRATED_CHANGEOVER[max_wait]}
 
 
+bad = days.index[days["cancelled"] > 0]
+
+
+def outcome(sims, max_wait):
+    """Key figures of one queue order over all simulated days."""
+    long_haul = sims["long_haul"]
+    missed = sims["cancelled"] | (long_haul & (sims["wait"] > max_wait))
+    return {
+        CXL: int(sims["cancelled"].sum()), LATE: ds.long_haul_late(sims, max_wait), "Total": int(missed.sum()),
+        "Seats": int(sims.loc[missed, "seats"].sum()),
+        "Wait short-haul": sims.loc[~long_haul, "wait"].mean(), "Wait long-haul": sims.loc[long_haul, "wait"].mean(),
+    }
+
+
+@st.cache_data(max_entries=50, show_spinner="Simulating the random baseline…")
+def random_baseline(settings):
+    """Long-haul first, then random: the average outcome over RANDOM_SEEDS random orders."""
+    inputs = [
+        (requests_for(d, h), observed_trucks(d, h) if trucks_for(settings, h) == "observed" else trucks_for(settings, h))
+        for d in bad for h in ds.HANDLERS
+    ]
+    policies = [ds.random_order(flights.index, seed) for seed in range(RANDOM_SEEDS)]
+    return pd.DataFrame([
+        outcome(pd.concat([
+            ds.simulate(req, max(n, 1), policy, settings["max_wait"], settings["changeover"]) for req, n in inputs
+        ]), settings["max_wait"])
+        for policy in policies
+    ]).mean()
+
+
 def compare_orders(settings):
     """Every queue order on every bad day, for both handlers together: one row per order."""
-    bad = days.index[days["cancelled"] > 0]
     progress = st.progress(0.0, text="Simulating…")
     rows = []
     for k, name in enumerate(ds.POLICIES):
         progress.progress(k / len(ds.POLICIES), text=f"Simulating {name}…")
         sims = pd.concat([run_scenario(d, h, {**settings, "policy": name})[0] for d in bad for h in ds.HANDLERS])
-        long_haul = sims["long_haul"]
-        missed = sims["cancelled"] | (long_haul & (sims["wait"] > max_wait))
-        rows.append({
-            "Queue order": name, "Group": ORDERS[name][0],
-            CXL: int(sims["cancelled"].sum()), LATE: ds.long_haul_late(sims, max_wait),
-            "Seats": int(sims.loc[missed, "seats"].sum()),
-            "Wait short-haul": sims.loc[~long_haul, "wait"].mean(), "Wait long-haul": sims.loc[long_haul, "wait"].mean(),
-        })
+        rows.append({"Queue order": name, "Group": ORDERS[name][0], **outcome(sims, max_wait)})
     progress.empty()
-    return pd.DataFrame(rows).assign(Total=lambda d: d[CXL] + d[LATE]).sort_values("Total", ignore_index=True)
+    return pd.DataFrame(rows).sort_values("Total", ignore_index=True)
 
 
 st.title("Queue orders compared")
@@ -67,6 +91,7 @@ settings = today_settings if choice == "Today" else sc
 st.caption(describe({**settings, "policy": "every queue order"}))
 
 res = compare_orders(settings)
+rnd = random_baseline(settings)
 
 with st.container(border=True):
     st.markdown(f"**Flights not de-iced within {max_wait} min** (fewer is better)")
@@ -74,15 +99,18 @@ with st.container(border=True):
     long["stack"] = long["Outcome"].map({CXL: 0, LATE: 1})
     y = alt.Y("Queue order:N", sort=list(res["Queue order"]), title=None, axis=alt.Axis(labelLimit=260, ticks=False, domain=False))
     bars = alt.Chart(long).mark_bar(size=16, stroke="white", strokeWidth=2).encode(
-        x=alt.X("Flights:Q", title=None, axis=None, scale=alt.Scale(domainMax=int(res["Total"].max() * 1.08), nice=False)), y=y, order="stack:Q",
+        x=alt.X("Flights:Q", title=None, axis=None, scale=alt.Scale(domainMax=int(max(res["Total"].max(), rnd["Total"]) * 1.08), nice=False)), y=y, order="stack:Q",
         color=alt.Color("Outcome:N", legend=alt.Legend(orient="top", title=None),
                         scale=alt.Scale(domain=[CXL, LATE], range=["#7a4fd0", "#c98500"])),
         tooltip=["Queue order:N", "Group:N", "Outcome:N", "Flights:Q", "Total:Q"],
     )
     labels = alt.Chart(res).mark_text(align="left", dx=5, color="#666666").encode(
         x="Total:Q", y=y, text=alt.Text("Total:Q", format=","))
-    st.altair_chart((bars + labels).properties(height=400))
+    baseline = alt.Chart(pd.DataFrame({"Total": [rnd["Total"]]})).mark_rule(color="#666666", strokeDash=[5, 4], strokeWidth=1.5).encode(
+        x="Total:Q", tooltip=[alt.Tooltip("Total:Q", title="Random order", format=",.0f")])
+    st.altair_chart((bars + baseline + labels).properties(height=400))
     st.caption(
+        f"Dashed line: a random order with long-haul first ({rnd['Total']:,.0f}, average of {RANDOM_SEEDS} random orders). "
         f"The model never cancels long-haul flights, however long they wait. An order that leaves them waiting would "
         f"look too good, so long-haul flights waiting more than {max_wait} min are counted too."
     )
@@ -99,10 +127,15 @@ with st.expander("How each queue order works"):
 # Always about today's trucks and changeover, with the numbers taken from the simulation.
 
 base = res if choice == "Today" else compare_orders(today_settings)
+rnd_today = random_baseline(today_settings)
 t = base.set_index("Queue order")
 now = t.loc[CURRENT_PRACTICE]
 keep = t[t["Group"] == KEEP]
 best = keep.loc[keep["Total"].idxmin()]
+worse = keep.index[keep["Total"] > rnd_today["Total"]]
+worse_text = (
+    f" Worse than random: {' and '.join(f'*{name}*' for name in worse)}." if len(worse) else ""
+)
 last = t.loc["Long-haul last, then FCFS"]
 sjf, urgent, fcfs = t.loc["Shortest job first"], t.loc["Shortest job, urgent first"], t.loc["FCFS"]
 
@@ -126,11 +159,16 @@ with st.container(border=True):
 5. **Realistic improvement: *Shortest job, urgent first*.** Total {urgent['Total']:,} against {now['Total']:,} today, and the
    average short-haul wait goes from {now['Wait short-haul']:.0f} to {urgent['Wait short-haul']:.0f} min. *Shortest job first*
    without the urgency rule waits even less ({sjf['Wait short-haul']:.0f} min), but its total is {sjf['Total']:,}.
+6. **Today's order already beats a random one.** Serving long-haul first and the rest in random order gives a total of
+   {rnd_today['Total']:,.0f} (average of {RANDOM_SEEDS} random orders), against {now['Total']:,} today and {best['Total']:,} for *{best.name}*.
+   So today's order already brings {(rnd_today['Total'] - now['Total']) / (rnd_today['Total'] - best['Total']):.0%} of the gain from random to the best order.{worse_text}
 """)
 st.markdown("""
 **Keep in mind**
 
 - Seats are the average seats per flight in the data, not actual passengers. The cost of a cancellation is not in the
   data, and is probably higher for a long-haul flight.
+- Waiting times only count flights that were de-iced. A short average wait can go together with more cancellations:
+  the random order is an example.
 - Orders based on job size assume the de-icing duration is known in advance. A planner would have to estimate it.
 """)

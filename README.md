@@ -15,7 +15,8 @@ A simulation replays every day of two years (Dec 2021 – Dec 2023) per handler.
    is busy. The order does change waiting time (shortest job first: about −40 %). Moving long-haul to the back does
    change the number: 853 short-haul cancellations instead of 1,860. But 464 of the 693 long-haul flights then wait more
    than 180 min (65 today). Counting those too, the total drops by about 32 % (1,925 → 1,317), but the seats
-   on those flights by only 12 %. The app page *Queue orders* and the simulation notebook compare 13 orders.
+   on those flights by only 12 %. Today's order already beats a random one (long-haul first, the rest at random:
+   about 2,080 in total, against 1,925 today and 1,866 for the best order). The app page *Queue orders* and the simulation notebook compare 13 orders.
 2. **Getting more out of your own trucks does help.** Running all trucks on bad days (AviaPartner ran only 2–3 of
    its 4 on 6 of the 20 bad days) and a shorter changeover between two aircraft (6 → 3 min) together cut
    cancellations by about 24 % (1,860 → 1,408). Moderate days become almost free of cancellations (168 → 10).
